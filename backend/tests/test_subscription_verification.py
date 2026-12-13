@@ -225,6 +225,41 @@ def test_registered_and_trial_link_only_after_possession(
     assert audit is None
 
 
+def test_unregistered_number_e1951_reports_not_active(
+    database, provisioned, mock_applink_server, monkeypatch
+):
+    """Live AppLink answers an unsubscribed number with top-level E1951."""
+    admin, runtime = database
+    _, data = provisioned
+    responses = {
+        "subscriber": ADDRESS,
+        "state": "REGISTERED",
+        "entry": "S1000",
+        "top": "E1951",
+    }
+    _patch(monkeypatch, responses)
+    carrier = _settings_for_prefix(mock_applink_server)
+    with admin.begin() as db:
+        _possess(db, data["business"], data["owner"])
+    with _client(runtime, carrier) as client:
+        owner = _owner(client, data)
+        top = _post(client, owner)
+        assert top.status_code == 409
+        assert top.json()["error"]["code"] == "APPLINK_NOT_ACTIVE"
+        responses["top"] = "S1000"
+        responses["entry"] = "E1951"
+        entry = _post(client, owner)
+        assert entry.status_code == 409
+        assert entry.json()["error"]["code"] == "APPLINK_NOT_ACTIVE"
+    with admin.connect() as db:
+        linked = db.execute(
+            text("SELECT count(*) FROM mobile.applink_subscription WHERE business_id = :b"
+                 " AND state = 'REGISTERED'"),
+            {"b": data["business"]},
+        ).scalar_one()
+    assert linked == 0
+
+
 def test_inactive_malformed_and_rejected_statuses_do_not_link(
     database, provisioned, mock_applink_server, monkeypatch
 ):

@@ -36,6 +36,10 @@ from orderfit_mobile.services.pro_activation import get_subscription
 logger = logging.getLogger(__name__)
 
 ACTIVE = frozenset({"REGISTERED", "TRIAL"})
+# AppLink answers charging-info for a number with no subscription on this app with
+# E1951 "Format of the address is invalid Or User Already UnRegistered". The address
+# is built by OrderFit, so the reachable meaning is "not subscribed", not a rejection.
+NOT_SUBSCRIBED = frozenset({"E1951"})
 BILLING_ADDRESS = re.compile(r"^tel:8801[0-9]{9}$")
 RETURNED_ID = re.compile(r"^tel:[^\s]{1,200}$")
 # Handset-confirmed price of an already active carrier plan, tax included.
@@ -283,7 +287,9 @@ def verify_subscription(
             number_type = (entry.numberType or "").strip() or None
             candidate = (entry.subscriberId or "").strip()
             returned = candidate if RETURNED_ID.fullmatch(candidate) else None
-            if entry_code and entry_code != "S1000":
+            if entry_code in NOT_SUBSCRIBED:
+                outcome, audit_state = "APPLINK_NOT_ACTIVE", "REJECTED"
+            elif entry_code and entry_code != "S1000":
                 outcome, audit_state = "APPLINK_REJECTED", "REJECTED"
             elif entry_code != "S1000" or carrier is None or returned is None:
                 outcome, audit_state = "APPLINK_MALFORMED", "REJECTED"
@@ -298,6 +304,8 @@ def verify_subscription(
         entry_code = exc.status_code
         if exc.status_code in {"E1312", "E1325", "E1313", "E1303"} or exc.is_configuration:
             outcome = "APPLINK_UNAVAILABLE" if exc.is_configuration else "APPLINK_REJECTED"
+        elif exc.status_code in NOT_SUBSCRIBED:
+            outcome = "APPLINK_NOT_ACTIVE"
     except ApplinkTimeoutError:
         outcome, audit_state = "APPLINK_UNKNOWN", "UNKNOWN"
     except ApplinkTransportError:
