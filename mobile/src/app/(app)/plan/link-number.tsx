@@ -11,6 +11,23 @@ import { asciiDigits } from '@/lib/format';
 import { usePrefs, type StringKey } from '@/lib/i18n';
 import { frequencyKey } from '@/lib/status';
 
+// Plain next-step wording for each existing-subscription check outcome.
+// Codes without an entry fall back to the server message.
+const EXISTING_ERRORS: Record<string, StringKey> = {
+  APPLINK_NOT_ACTIVE: 'existingNotActive',
+  APPLINK_POSSESSION_REQUIRED: 'verifyExistingPossession',
+  APPLINK_UNAVAILABLE: 'existingUnavailable',
+  APPLINK_UNKNOWN: 'existingUnavailable',
+  APPLINK_MALFORMED: 'existingUnreadable',
+  APPLINK_REJECTED: 'existingRejected',
+  APPLINK_IDENTITY_MISMATCH: 'existingMismatch',
+  APPLINK_NUMBER_RESERVED: 'existingReserved',
+  APPLINK_CHECK_COOLDOWN: 'existingWait',
+  APPLINK_CHECK_RATE_LIMITED: 'existingWait',
+  APPLINK_SIGNUP_PENDING: 'existingBusy',
+  APPLINK_VERIFICATION_IN_PROGRESS: 'existingBusy',
+};
+
 export default function LinkNumber() {
   const { t } = usePrefs();
   const role = useRole();
@@ -71,8 +88,10 @@ function LinkNumberForm({ view }: { view: SubscriptionView }) {
           <Field label={t('phone')} value={msisdn} onChangeText={(value) => setMsisdn(asciiDigits(value))} keyboardType="phone-pad" autoComplete="tel" placeholder="01XXXXXXXXX" />
           <Card tone="soft">
             <T style={{ fontFamily: fonts.textBold }}>{t('verifyExistingTitle')}</T>
-            <T>{t('verifyExistingBody')}</T>
-            <T>{t('verifyExistingPrice')}</T>
+            <T>{t('existingStep1')}</T>
+            <T>{t('existingStep2')}</T>
+            <T>{t('existingStep3')}</T>
+            <T>{t('verifyExistingBody')} {t('verifyExistingPrice')}</T>
           </Card>
           <Button label={t('verifyExistingAction')} busy={existing.isPending} disabled={!phoneReady} onPress={() => {
             if (existingKey.current?.phone !== phone) existingKey.current = { phone, key: newIdempotencyKey() };
@@ -83,13 +102,12 @@ function LinkNumberForm({ view }: { view: SubscriptionView }) {
           }} />
           {existing.error ? (
             <Banner tone="bad">
-              {existing.error instanceof ApiError && existing.error.code === 'APPLINK_POSSESSION_REQUIRED'
-                ? t('verifyExistingPossession')
-                : existing.error instanceof ApiError
-                  ? existing.error.message
-                  : t('errorGeneric')}
+              {existing.error instanceof ApiError
+                ? (EXISTING_ERRORS[existing.error.code] ? t(EXISTING_ERRORS[existing.error.code]) : existing.error.message)
+                : t('errorGeneric')}
             </Banner>
           ) : null}
+          <T style={{ fontFamily: fonts.textBold, marginTop: 8 }}>{t('newSubscriptionTitle')}</T>
           <Card tone="soft" style={{ padding: 0, overflow: 'hidden', borderRadius: 14 }}>
             <T style={{ padding: 14, paddingBottom: 6, fontFamily: fonts.textBold }}>{t('consentTitle')}</T>
             <SummaryRow label={t('planName')} value={plan?.name ?? '—'} />
