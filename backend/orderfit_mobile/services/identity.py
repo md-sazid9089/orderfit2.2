@@ -200,13 +200,28 @@ def set_scope(db: Connection, field: str, value: UUID) -> None:
 
 
 def authenticate(db: Connection, digest: bytes) -> UUID:
+    # Each request authenticates inside its own request-long transaction. Writing the
+    # session row on every request held that row lock until the request committed, so a
+    # page's parallel requests queued behind each other and hit the statement timeout.
+    # Validate with a plain read and slide the idle window at most once a minute, skipping
+    # the touch when a parallel request of the same session already holds it.
     user = db.execute(
         text("""
         WITH active_session AS (
-            UPDATE mobile.session SET last_seen_at = clock_timestamp()
+            SELECT user_id FROM mobile.session
             WHERE token_digest = :digest AND expires_at > clock_timestamp()
                 AND last_seen_at > clock_timestamp() - interval '30 minutes'
-            RETURNING user_id
+        ), touched AS (
+            UPDATE mobile.session AS s SET last_seen_at = clock_timestamp()
+            FROM (
+                SELECT token_digest FROM mobile.session
+                WHERE token_digest = :digest AND expires_at > clock_timestamp()
+                    AND last_seen_at > clock_timestamp() - interval '30 minutes'
+                    AND last_seen_at <= clock_timestamp() - interval '1 minute'
+                FOR UPDATE SKIP LOCKED
+            ) AS due
+            WHERE s.token_digest = due.token_digest
+            RETURNING s.user_id
         )
         SELECT user_id, set_config('mobile.user_id', user_id::text, true)
         FROM active_session

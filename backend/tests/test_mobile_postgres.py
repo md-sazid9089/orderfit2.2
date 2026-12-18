@@ -8021,3 +8021,61 @@ def test_cash_write_lost_response_replay_and_intentional_duplicates(
         assert again.status_code == 201, again.text
         assert again.json()["id"] != committed.json()["id"]
         assert len(client.get(list_path, headers=owner).json()) == before + 2
+
+
+def test_parallel_requests_from_one_session_do_not_wait_on_the_session_row(provisioned):
+    """A slow in-flight request must not make the same session's other requests time out.
+
+    Every request runs in one transaction that starts with session authentication. When
+    authentication wrote the session row on every request, that row lock was held until the
+    slow request committed, so parallel page-load requests queued behind it and hit the 2 s
+    statement timeout (HTTP 503 DATABASE_UNAVAILABLE).
+    """
+    from orderfit_mobile.services.identity import authenticate
+
+    client, data = provisioned
+    headers = signin(client, data)
+    digest = token_digest(headers["Authorization"].split()[1])
+    engine = client.app.state.engine
+    customers = f"/api/v1/businesses/{data['business']}/customers"
+
+    # Fresh and stale last_seen_at both exercise the write path the slow request may take.
+    for age in ("0 seconds", "5 minutes"):
+        with engine.begin() as db:
+            db.execute(
+                text("UPDATE mobile.session SET last_seen_at = now() - CAST(:age AS interval)"
+                     " WHERE token_digest = :digest"),
+                {"digest": digest, "age": age},
+            )
+        started = Barrier(2)
+
+        def slow_request(started=started):
+            with engine.begin() as db:
+                authenticate(db, digest)
+                started.wait()
+                time.sleep(3.0)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            slow = pool.submit(slow_request)
+            started.wait()
+            began = time.monotonic()
+            result = client.get(customers, headers=headers)
+            waited = time.monotonic() - began
+            slow.result()
+        assert result.status_code == 200, (age, result.status_code, result.text)
+        assert waited < 1.5, (age, waited)
+
+    # The idle window still slides forward and still expires.
+    with engine.begin() as db:
+        db.execute(
+            text("UPDATE mobile.session SET last_seen_at = now() - interval '29 minutes'"
+                 " WHERE token_digest = :digest"),
+            {"digest": digest},
+        )
+    assert client.get(customers, headers=headers).status_code == 200
+    with engine.connect() as db:
+        age = db.execute(
+            text("SELECT now() - last_seen_at FROM mobile.session WHERE token_digest = :digest"),
+            {"digest": digest},
+        ).scalar_one()
+    assert age < timedelta(minutes=1)

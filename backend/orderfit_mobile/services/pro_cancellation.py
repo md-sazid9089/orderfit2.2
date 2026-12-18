@@ -94,9 +94,10 @@ def _safe_to_retry_unregister(error: Exception) -> bool:
     return isinstance(reason, (ConnectionRefusedError, gaierror))
 
 
-def reconcile_cancellation(engine: Engine, client: ApplinkClient) -> None:
+def reconcile_cancellation(engine: Engine, client: ApplinkClient) -> bool:
+    """Return True when a cancellation was claimed, so the caller keeps polling quickly."""
     if not client.settings.cancellation_dispatch_enabled:
-        return
+        return False
     claim = uuid4()
     enabled = {
         "send": client.settings.has_secure_endpoint(ApplinkService.SUBSCRIPTION_SEND),
@@ -114,7 +115,7 @@ def reconcile_cancellation(engine: Engine, client: ApplinkClient) -> None:
             .one_or_none()
         )
     if row is None:
-        return
+        return False
 
     subscriber = row["subscriber_id"]
     params = {"business": row["business_id"], "subscriber": subscriber, "claim": claim}
@@ -125,7 +126,7 @@ def reconcile_cancellation(engine: Engine, client: ApplinkClient) -> None:
             params,
         ).one_or_none()
         if locked is None:
-            return
+            return True
         confirmed = retry = False
         try:
             if not row["cancel_attempted"]:
@@ -167,3 +168,4 @@ def reconcile_cancellation(engine: Engine, client: ApplinkClient) -> None:
             )
         except PROVIDER_ERRORS:
             logger.warning("Applink cancellation text unavailable")
+    return True

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Literal
@@ -39,7 +40,9 @@ from orderfit_mobile.services.account_mail import (
     account_mail_worker,
     resend_sender,
 )
-from orderfit_mobile.services.pro_reconciliation import subscription_reconciler
+from orderfit_mobile.services.pro_reconciliation import nudge_reconciler, subscription_reconciler
+
+database_logger = logging.getLogger("orderfit_mobile.database")
 
 
 class Liveness(BaseModel):
@@ -71,6 +74,10 @@ def create_app(
                 config.database_url.get_secret_value(),
                 connect_args={"connect_timeout": 2},
                 pool_timeout=2,
+                # Replace pooled connections before a serverless database can suspend
+                # and drop them, so the first request after an idle period gets a
+                # live connection instead of a 503.
+                pool_recycle=240,
                 hide_parameters=True,
             )
 
@@ -161,6 +168,10 @@ def create_app(
         response = await call_next(request)
         if request.url.path.startswith("/api/v1/"):
             response.headers["Cache-Control"] = "no-store"
+        if request.method != "GET" and "/applink/" in request.url.path:
+            # Subscription, cancellation, charge and callback writes create background
+            # Applink work; poll quickly for a while instead of every 5 s forever.
+            nudge_reconciler()
         return response
 
     if config.cors_origins:
@@ -211,6 +222,13 @@ def create_app(
 
     @app.exception_handler(SQLAlchemyError)
     async def database_error(request: Request, _error: SQLAlchemyError) -> JSONResponse:
+        # Log the class and SQLSTATE only: no statement, parameters or connection details.
+        cause = getattr(_error, "orig", None)
+        database_logger.warning(
+            "database_unavailable error=%s sqlstate=%s",
+            type(cause or _error).__name__,
+            getattr(cause, "sqlstate", None),
+        )
         return await api_error(
             request,
             ApiError(503, "DATABASE_UNAVAILABLE", "The service is temporarily unavailable."),

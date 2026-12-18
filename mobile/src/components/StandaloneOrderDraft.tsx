@@ -972,9 +972,13 @@ export function StandaloneOrderDraft({ id, askFirst = false, proposal }: {
                   {coverage.data.requirement?.required_through ? (
                     <Banner tone={coverage.data.requirement.blocking ? 'warn' : 'soft'}>
                       {t('recordsRequiredThrough')} {formatDay(coverage.data.requirement.required_through, lang, true)}
-                      {coverage.data.requirement.required_by ? ` · ${coverage.data.requirement.required_by}` : ''}
+                      {coverage.data.requirement.blocking ? `. ${t('recordsWhyWithheld')}` : ''}
                     </Banner>
-                  ) : (
+                  ) : null}
+                  {coverage.data.requirement?.required_through && coverage.data.requirement.blocking ? (
+                    <Button variant="outline" label={t('recordsOpenSettings')} onPress={() => router.push('/more/settings')} />
+                  ) : null}
+                  {coverage.data.requirement?.required_through ? null : (
                     coverage.data.findings.filter((finding) => !r.findings.some((item) => item.code === finding.code))
                       .map((finding) => <Banner key={finding.code} tone="warn">{finding.message}</Banner>)
                   )}
@@ -1141,7 +1145,11 @@ export function StandaloneOrderDraft({ id, askFirst = false, proposal }: {
                                     ? `${t('recordsCoverageDate')} ${formatDay(ev.summary.coverage.covered_through, lang, true)}.`
                                     : t('recordsCoverageUnknown')}`
                                   : ev.summary?.messages[0]?.message ?? t('verdictWithheld')}
+                                {ev.summary?.coverage.blocking ? ` ${t('recordsWhyWithheld')}` : ''}
                               </Banner>
+                            ) : null}
+                            {withheld && ev.summary?.coverage.blocking ? (
+                              <Button variant="outline" label={t('recordsOpenSettings')} onPress={() => router.push('/more/settings')} />
                             ) : null}
                             <Card style={{ gap: 8 }}>
                               <T style={{ fontFamily: fonts.textBold }}>
