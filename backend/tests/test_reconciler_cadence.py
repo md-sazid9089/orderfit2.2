@@ -79,3 +79,23 @@ def test_claimed_work_keeps_the_fast_cadence(monkeypatch):
 
     asyncio.run(run())
     assert len(passes) >= 8
+
+
+def test_a_restarted_worker_runs_a_pass_at_once(monkeypatch):
+    passes: list[float] = []
+    monkeypatch.setattr(pro_reconciliation, "FAST_SECONDS", 30.0)
+    monkeypatch.setattr(
+        pro_reconciliation,
+        "process_report_settlements",
+        lambda engine: passes.append(time.monotonic()),
+    )
+    monkeypatch.setattr(pro_reconciliation, "reconcile_cancellation", lambda engine, client: False)
+    monkeypatch.setattr(pro_reconciliation, "reconcile_subscriptions", lambda engine, client: False)
+
+    async def run() -> None:
+        # Work left by a previous process is picked up on start, not after a backoff.
+        async with subscription_reconciler(object(), _Client()):
+            await asyncio.sleep(0.2)
+            assert len(passes) == 1
+
+    asyncio.run(run())

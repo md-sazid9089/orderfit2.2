@@ -168,9 +168,11 @@ def create_app(
         response = await call_next(request)
         if request.url.path.startswith("/api/v1/"):
             response.headers["Cache-Control"] = "no-store"
-        if request.method != "GET" and "/applink/" in request.url.path:
-            # Subscription, cancellation, charge and callback writes create background
-            # Applink work; poll quickly for a while instead of every 5 s forever.
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            # Writes create background work (Applink subscription, cancellation and
+            # callback rows, order alerts); poll quickly for a while instead of every 5 s
+            # forever. Each worker runs its own reconciler and the work is claimed in the
+            # database, so waking the worker that took the write is enough.
             nudge_reconciler()
         return response
 

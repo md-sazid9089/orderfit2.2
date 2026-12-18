@@ -25,15 +25,15 @@ def is_reply_address(address: str) -> bool:
     return bool(re.fullmatch(r"tel:[^\s]{1,200}", address)) and address.lower() != "tel:all"
 
 
-def dispatch_alert(engine: Engine, client: ApplinkClient) -> None:
+def dispatch_alert(engine: Engine, client: ApplinkClient) -> bool:
     if not client.settings.has_secure_endpoint(ApplinkService.SMS_SEND):
-        return
+        return False
     # A crash after this commit leaves an uncertain attempt for operator review.
     with engine.begin() as db:
         db.execute(text("SELECT mobile.applink_prune_unmatched_delivery()"))
         event = db.execute(text("SELECT * FROM mobile.applink_claim_alert()")).mappings().first()
     if event is None:
-        return
+        return False
 
     # The short subscription lock defines handoff relative to cancellation.
     # Release it before carrier I/O so STOP can persist even during a slow send.
@@ -72,7 +72,7 @@ def dispatch_alert(engine: Engine, client: ApplinkClient) -> None:
     if submission == "uncertain":
         logger.warning("Applink alert submission uncertain event=%s", event["event_id"])
     if submission == "uncertain" and request_id is None:
-        return
+        return True
     with engine.begin() as db:
         db.execute(
             text("""
@@ -82,6 +82,7 @@ def dispatch_alert(engine: Engine, client: ApplinkClient) -> None:
             """),
             {**event, "submission": submission, "request_id": request_id},
         )
+    return True
 
 
 def _is_rejection(status_code: str | None) -> bool:

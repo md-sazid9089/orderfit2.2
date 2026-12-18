@@ -106,10 +106,8 @@ async def subscription_reconciler(engine: Engine, client: ApplinkClient):
                     client.settings.sms_dispatch_enabled
                     and client.settings.has_secure_endpoint(ApplinkService.SMS_SEND)
                 ):
-                    # Alerts come from ordinary order activity, so keep the fast cadence.
-                    busy = True
                     try:
-                        await asyncio.to_thread(dispatch_alert, engine, client)
+                        busy |= bool(await asyncio.to_thread(dispatch_alert, engine, client))
                     except Exception as exc:
                         logger.warning(
                             "applink_sms_dispatch_failed error=%s", type(exc).__name__
