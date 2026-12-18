@@ -60,6 +60,10 @@ export default function NewOrder() {
     if (!validOrderDate) return 'needOrderDate';
     if (!validDate(d.deliveryDate) || d.deliveryDate < d.startDate) return 'needDeliveryDate';
     if (!customer) return 'needBuyer';
+    // The API needs a date for any unpaid balance; ask here instead of showing its field name.
+    const paidUpfront = terms.mode === 'bps' ? terms.advance === '10000'
+      : !!terms.advance && takaToMinor(terms.advance) === orderMinor;
+    if (!isMock && !paidUpfront && !terms.remainingDate) return 'needRemainingDate';
     if (!isMock) return;
     if (!validPaymentDays) return 'needPaymentDays';
     if (paymentDateOutOfRange) return 'paymentDateRange';
