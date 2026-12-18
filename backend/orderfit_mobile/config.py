@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     web_session_secure: bool = True
     on_render: bool = Field(default=False, validation_alias="RENDER")
 
+    @field_validator("web_session_csrf_key", mode="before")
+    @classmethod
+    def blank_web_csrf_key_is_unset(cls, value: object) -> object:
+        # Compose forwards an unset variable as "", which means web sessions are off.
+        return None if value == "" else value
+
     @field_validator("web_session_csrf_key")
     @classmethod
     def validate_web_csrf_key(cls, value: SecretStr | None) -> SecretStr | None:

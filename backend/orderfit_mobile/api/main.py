@@ -72,7 +72,9 @@ def create_app(
         if config.database_url is not None:
             engine = create_engine(
                 config.database_url.get_secret_value(),
-                connect_args={"connect_timeout": 2},
+                # A suspended Neon compute needs a few seconds to resume; statements
+                # stay capped at 2 s.
+                connect_args={"connect_timeout": 5},
                 pool_timeout=2,
                 # Replace pooled connections before a serverless database can suspend
                 # and drop them, so the first request after an idle period gets a
